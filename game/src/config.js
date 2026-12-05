@@ -8,6 +8,23 @@ export const LIVES = 3;
 export const WORD_SECONDS = 25;
 export const MAX_HINTS_PER_WORD = 2;
 
+// BLITZ mode: one 60-second rush. Every cracked word adds 5 seconds
+// (capped at 60); skips cost the streak, not a life; the game ends when
+// the clock hits zero, so the whole mode is a race against the timer.
+export const BLITZ_SECONDS = 60;
+export const BLITZ_TIME_BONUS = 5;
+
+// A flawless word — no wrong vowel, no hint — pays a PERFECT bonus.
+export const PERFECT_BONUS = 50;
+
+// Combo multiplier on every point a placement or a solved word pays:
+// chain 3 words in a row for x2, 5 in a row for x3.
+export function comboMultiplier(streak) {
+  if (streak >= 5) return 3;
+  if (streak >= 3) return 2;
+  return 1;
+}
+
 export const SCORE = {
   wordBase: 100,
   timeBonusPerSecond: 5,

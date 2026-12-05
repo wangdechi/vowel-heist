@@ -2,7 +2,17 @@
 // word deck, the stolen vowels, scoring, streaks, lives and the per-word
 // timer. Every move returns what happened as bit flags, so the renderer can
 // react without the world knowing about screens or sounds.
-import { LIVES, MAX_HINTS_PER_WORD, ROUNDS_PER_GAME, SCORE, VOWELS, WORD_SECONDS, tierForRound } from './config.js';
+//
+// Two modes share the rules. CLASSIC is ten words with three lives and a
+// 25-second clock per word. BLITZ is one 60-second rush: every cracked word
+// adds 5 seconds, a skip costs the streak instead of a life, and the clock
+// hitting zero ends the game. Both modes pay a combo multiplier (chain 3
+// words for x2, 5 for x3) and a PERFECT bonus for a word cracked with no
+// wrong vowel and no hint.
+import {
+  BLITZ_SECONDS, BLITZ_TIME_BONUS, LIVES, MAX_HINTS_PER_WORD, PERFECT_BONUS,
+  ROUNDS_PER_GAME, SCORE, VOWELS, WORD_SECONDS, comboMultiplier, tierForRound,
+} from './config.js';
 import { TIERS, isVowel, skeletonOf } from './words.js';
 import { shuffled } from './random.js';
 
@@ -24,12 +34,14 @@ function makeSlots(word) {
 export function createWorld(random) {
   const state = {
     screen: 'title',
+    mode: 'classic',
     round: 0,
     score: 0,
     lives: LIVES,
     streak: 0,
     bestStreak: 0,
     wordsCracked: 0,
+    perfectWords: 0,
     correctPlacements: 0,
     totalPlacements: 0,
     hintsUsed: 0,
@@ -38,14 +50,28 @@ export function createWorld(random) {
     skeleton: '',
     slots: [],
     timeLeft: WORD_SECONDS,
+    blitzTime: BLITZ_SECONDS,
     hintsLeft: MAX_HINTS_PER_WORD,
     message: '',
     messageKind: '',
     lastGain: 0,
+    burst: null,
+    wordMistakes: 0,
+    wordHints: 0,
     over: false,
     won: false,
     deck: [],
   };
+
+  /** The combo multiplier the current streak pays, 1, 2 or 3. */
+  function multiplier() {
+    return comboMultiplier(state.streak);
+  }
+
+  /** EASY / MEDIUM / HARD, from the round's word-length tier. */
+  function difficultyLabel() {
+    return ['EASY', 'MEDIUM', 'HARD'][tierForRound(state.round)];
+  }
 
   /** Draw the next word of the round: a fresh word of the round's tier. */
   function dealWord() {
@@ -58,41 +84,54 @@ export function createWorld(random) {
     state.category = pick.c;
     state.skeleton = skeletonOf(pick.w);
     state.slots = makeSlots(pick.w);
-    state.timeLeft = WORD_SECONDS;
+    state.timeLeft = state.mode === 'blitz' ? state.blitzTime : WORD_SECONDS;
     state.hintsLeft = MAX_HINTS_PER_WORD;
-    state.message = `Round ${state.round + 1} of ${ROUNDS_PER_GAME} — ${pick.c}`;
+    state.wordMistakes = 0;
+    state.wordHints = 0;
+    state.message = state.mode === 'blitz'
+      ? `Word ${state.round + 1} — ${pick.c} · ${difficultyLabel()}`
+      : `Round ${state.round + 1} of ${ROUNDS_PER_GAME} — ${pick.c} · ${difficultyLabel()}`;
     state.messageKind = 'info';
     state.lastGain = 0;
   }
 
-  function reset() {
+  function reset(mode = 'classic') {
+    state.mode = mode;
     state.round = 0;
     state.score = 0;
     state.lives = LIVES;
     state.streak = 0;
     state.bestStreak = 0;
     state.wordsCracked = 0;
+    state.perfectWords = 0;
     state.correctPlacements = 0;
     state.totalPlacements = 0;
     state.hintsUsed = 0;
+    state.blitzTime = BLITZ_SECONDS;
     state.over = false;
     state.won = false;
     state.deck = [];
+    state.burst = null;
     state.screen = 'play';
     dealWord();
   }
 
-  function endGame(won) {
+  function endGame(won, messageOverride) {
     state.over = true;
     state.won = won;
     state.screen = 'over';
-    state.message = won ? 'Vault cracked!' : 'The vault wins this time.';
+    state.message = messageOverride
+      ?? (won ? 'Vault cracked!' : 'The vault wins this time.');
     state.messageKind = won ? 'good' : 'bad';
   }
 
   /** Move on after a word ends: next round, or the end of the game. */
   function advance() {
     state.round += 1;
+    if (state.mode === 'blitz') {
+      dealWord();
+      return 0;
+    }
     if (state.round >= ROUNDS_PER_GAME) {
       endGame(true);
       return EVENT_OVER;
@@ -102,6 +141,14 @@ export function createWorld(random) {
   }
 
   function failWord(reason) {
+    // In BLITZ a skip costs the streak, never a life or points: the clock
+    // is the only thing that can end the run.
+    if (state.mode === 'blitz') {
+      state.streak = 0;
+      state.message = `Skipped! The word was ${state.word}. Streak lost.`;
+      state.messageKind = 'bad';
+      return EVENT_FAILED | advance();
+    }
     state.streak = 0;
     state.lives -= 1;
     state.message = reason === 'time'
@@ -128,8 +175,9 @@ export function createWorld(random) {
 
   /**
    * Place `letter` in the next empty blank. A right vowel locks in green
-   * at once; a wrong one flashes red, costs points and leaves the blank
-   * empty, so every move gets immediate, readable feedback.
+   * at once and pays 20 times the combo multiplier; a wrong one flashes
+   * red, costs 10 points flat and leaves the blank empty, so every move
+   * gets immediate, readable feedback.
    */
   function placeVowel(letter) {
     if (state.over || state.screen !== 'play') return 0;
@@ -139,13 +187,17 @@ export function createWorld(random) {
     if (letter === slot.answer) {
       slot.filled = letter;
       state.correctPlacements += 1;
-      state.score = Math.max(0, state.score + 20);
-      state.lastGain = 20;
-      state.message = 'Right vowel! +20';
+      const gain = 20 * multiplier();
+      state.score = Math.max(0, state.score + gain);
+      state.lastGain = gain;
+      state.message = multiplier() > 1
+        ? `Right vowel! +${gain} (×${multiplier()} combo)`
+        : 'Right vowel! +20';
       state.messageKind = 'good';
       if (nextEmptySlot() === null) return solveWord();
       return 0;
     }
+    state.wordMistakes += 1;
     state.score = Math.max(0, state.score + SCORE.wrongVowel);
     state.lastGain = SCORE.wrongVowel;
     state.message = `${letter} does not belong there — try another vowel.`;
@@ -155,16 +207,27 @@ export function createWorld(random) {
 
   /** The word is fully filled: bank the round's points and move on. */
   function solveWord() {
+    const mult = multiplier();
     const timeBonus = Math.round(state.timeLeft) * SCORE.timeBonusPerSecond;
     const streakBonus = state.streak * SCORE.streakBonusPerStreak;
-    const gain = SCORE.wordBase + timeBonus + streakBonus;
+    const perfect = state.wordMistakes === 0 && state.wordHints === 0;
+    let gain = (SCORE.wordBase + timeBonus + streakBonus) * mult;
+    if (perfect) gain += PERFECT_BONUS;
     state.score += gain;
     state.lastGain = gain;
     state.wordsCracked += 1;
+    if (perfect) state.perfectWords += 1;
     state.streak += 1;
     state.bestStreak = Math.max(state.bestStreak, state.streak);
-    state.message = `CRACKED! ${state.word} — +${gain} (${SCORE.wordBase} + ${timeBonus} fast + ${streakBonus} streak)`;
+    state.burst = perfect ? `PERFECT! +${gain}` : `+${gain}`;
+    state.message = perfect
+      ? `PERFECT! ${state.word} — +${gain} (flawless word)`
+      : `CRACKED! ${state.word} — +${gain} (${SCORE.wordBase} + ${timeBonus} fast + ${streakBonus} streak${mult > 1 ? `, ×${mult} combo` : ''})`;
     state.messageKind = 'good';
+    if (state.mode === 'blitz') {
+      state.blitzTime = Math.min(BLITZ_SECONDS, state.blitzTime + BLITZ_TIME_BONUS);
+      state.timeLeft = state.blitzTime;
+    }
     let events = EVENT_SOLVED;
     events |= advance();
     return events;
@@ -179,6 +242,7 @@ export function createWorld(random) {
     slot.hinted = true;
     state.hintsLeft -= 1;
     state.hintsUsed += 1;
+    state.wordHints += 1;
     state.totalPlacements += 1;
     state.correctPlacements += 1;
     state.score = Math.max(0, state.score + SCORE.hintCost * -1);
@@ -198,6 +262,20 @@ export function createWorld(random) {
   /** One tick of the clock: the word timer runs only while playing. */
   function tick(dt) {
     if (state.over || state.screen !== 'play') return 0;
+    if (state.mode === 'blitz') {
+      state.blitzTime -= dt;
+      state.timeLeft = Math.max(0, state.blitzTime);
+      if (state.blitzTime <= 0) {
+        state.blitzTime = 0;
+        state.timeLeft = 0;
+        endGame(
+          state.wordsCracked >= 10,
+          `Time up! ${state.wordsCracked} word${state.wordsCracked === 1 ? '' : 's'} cracked.`,
+        );
+        return EVENT_OVER;
+      }
+      return 0;
+    }
     state.timeLeft -= dt;
     if (state.timeLeft <= 0) {
       state.timeLeft = 0;
@@ -223,6 +301,6 @@ export function createWorld(random) {
 
   return {
     state, reset, dealWord, placeVowel, useHint, skipWord, tick, advance,
-    accuracy, rankTitle, nextEmptySlot,
+    accuracy, rankTitle, nextEmptySlot, multiplier, difficultyLabel,
   };
 }

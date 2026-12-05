@@ -64,10 +64,12 @@ function runGame() {
     status.textContent = message;
   }
 
-  function startGame() {
-    world.reset();
+  function startGame(mode = 'classic') {
+    world.reset(mode);
     screen = SCREEN_PLAY;
-    announce(`Playing. Crack ${world.state.word.length}-letter word 1 of 10.`);
+    announce(mode === 'blitz'
+      ? 'Blitz! 60 seconds. Crack words to add 5 seconds each.'
+      : `Playing. Crack ${world.state.word.length}-letter word 1 of 10.`);
   }
 
   function endGame() {
@@ -112,8 +114,8 @@ function runGame() {
       announce('Playing.');
     }
   });
-  renderer.onPanelButton(() => {
-    if (screen === SCREEN_TITLE || screen === SCREEN_OVER) startGame();
+  renderer.onPanelButton((mode) => {
+    if (screen === SCREEN_TITLE || screen === SCREEN_OVER) startGame(mode);
     else if (screen === SCREEN_PAUSED) {
       screen = SCREEN_PLAY;
       announce('Playing.');
@@ -124,7 +126,7 @@ function runGame() {
     const vowel = input.takeVowel();
     if (vowel !== null) place(vowel);
     const actions = input.takeActions();
-    if (actions & ACTION_CONFIRM && (screen === SCREEN_TITLE || screen === SCREEN_OVER)) startGame();
+    if (actions & ACTION_CONFIRM && (screen === SCREEN_TITLE || screen === SCREEN_OVER)) startGame(renderer.selectedMode());
     else if (actions & ACTION_PAUSE && screen === SCREEN_PLAY) {
       screen = SCREEN_PAUSED;
       announce('Paused.');
@@ -141,11 +143,23 @@ function runGame() {
     }
   }
 
+  // A solved word's points burst over the tiles, then fade after 1.2s.
+  let lastBurst = null;
+  let burstSince = 0;
+
   function frame(now) {
     requestAnimationFrame(frame);
     const dt = Math.min((now - last) / 1000, 0.25);
     last = now;
     handleInput();
+    if (world.state.burst !== lastBurst) {
+      lastBurst = world.state.burst;
+      burstSince = now;
+    }
+    if (world.state.burst !== null && now - burstSince > 1200) {
+      world.state.burst = null;
+      lastBurst = null;
+    }
     if (screen === SCREEN_PLAY) {
       world.tick(dt);
       if (world.state.over) endGame();
