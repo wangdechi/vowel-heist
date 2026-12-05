@@ -124,6 +124,41 @@ body {
 .panel-button:hover { background: #ffd968; }
 .panel-button:active { transform: translateY(4px); box-shadow: 0 1px 0 #8a7433; }
 
+/* A solved word's points burst over the tiles, then fade. */
+.burst {
+  min-height: 0; text-align: center; font-size: 34px; font-weight: 800;
+  color: #f2c94c; opacity: 0;
+}
+.burst.show { animation: burst-pop 1.2s ease-out; opacity: 1; }
+@keyframes burst-pop {
+  0% { transform: scale(0.6); opacity: 0; }
+  15% { transform: scale(1.15); opacity: 1; }
+  30% { transform: scale(1); }
+  70% { opacity: 1; }
+  100% { transform: translateY(-14px); opacity: 0; }
+}
+
+/* The streak box lights up while a combo multiplier is live. */
+.hud-box.hot { border-color: #f2c94c; box-shadow: 0 0 18px rgba(242, 201, 76, 0.35); }
+.hud-combo { font-size: 15px; font-weight: 800; color: #f2c94c; letter-spacing: 1px; }
+
+/* Mode picker on the title panel. */
+.mode-row { display: flex; gap: 12px; justify-content: center; margin-bottom: 20px; flex-wrap: wrap; }
+.mode-row.hidden { display: none; }
+.mode {
+  padding: 12px 18px; font-size: 15px; font-weight: 700; cursor: pointer;
+  color: #d9d3e8; background: #171226; border: 2px solid #3a2f55; border-radius: 12px;
+}
+.mode:hover { border-color: #5b4a8a; }
+.mode.selected { border-color: #f2c94c; color: #f2c94c; background: #2c2145; }
+
+/* The timer pulses when the clock is nearly out. */
+.timer-wrap.urgent { animation: urgent-pulse 0.8s infinite; }
+@keyframes urgent-pulse {
+  0%, 100% { box-shadow: 0 0 0 rgba(248, 113, 113, 0); }
+  50% { box-shadow: 0 0 16px rgba(248, 113, 113, 0.6); }
+}
+
 @media (max-width: 640px) {
   .tile { width: 46px; height: 62px; font-size: 32px; }
   .vowel { width: 60px; height: 60px; font-size: 30px; }
