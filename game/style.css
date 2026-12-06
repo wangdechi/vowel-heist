@@ -141,6 +141,8 @@ body {
 /* The streak box lights up while a combo multiplier is live. */
 .hud-box.hot { border-color: #f2c94c; box-shadow: 0 0 18px rgba(242, 201, 76, 0.35); }
 .hud-combo { font-size: 15px; font-weight: 800; color: #f2c94c; letter-spacing: 1px; }
+.hud-sub { font-size: 12px; font-weight: 600; color: #a89fc0; letter-spacing: 0.5px; }
+.hud-sub.chain { color: #f2c94c; }
 
 /* Mode picker on the title panel. */
 .mode-row { display: flex; gap: 12px; justify-content: center; margin-bottom: 20px; flex-wrap: wrap; }
