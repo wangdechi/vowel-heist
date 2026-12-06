@@ -4,13 +4,14 @@
 // end screens. Everything the judge needs to see — rules, controls, the
 // word in progress and the feedback — is text on the page, not canvas.
 //
-// What changed for the second round: the HUD shows the live combo
-// multiplier (a streak of 3 lights it up, 5 turns it gold-hot), a solved
-// word bursts its points over the tiles, the category line names the
-// difficulty, and the title screen offers two modes, CLASSIC and BLITZ.
+// What changed for the third round: the combo runs to x5 (8 for x4, 10
+// for x5) and the streak box shows how far the next tier is, flawless
+// words chain the PERFECT bonus from +50 up to +150, BLITZ ramps its word
+// length as the run goes on, and the end screen reports the best PERFECT
+// chain alongside the streak.
 import {
   BLITZ_SECONDS, LIVES, ROUNDS_PER_GAME, VOWELS, WORD_SECONDS,
-  comboMultiplier, tierForRound,
+  comboMultiplier, comboProgress, tierForBlitz, tierForRound,
 } from './config.js';
 
 export const SCREEN_TITLE = 'title';
@@ -21,9 +22,9 @@ export const SCREEN_OVER = 'over';
 const HOW_TO_PLAY = [
   '1 · The vowels were stolen! Every word shows its consonants only.',
   '2 · Tap a vowel (A E I O U) or press its key to fill the next blank.',
-  '3 · A right vowel locks in green. Chain 3 words for a ×2 combo, 5 for ×3.',
-  '4 · A flawless word pays +50 PERFECT. Crack 10 words before your 3 lives run out.',
-  '5 · Or try BLITZ: 60 seconds, +5s per cracked word, no lives — how far can you get?',
+  '3 · A right vowel locks in green. Chain words for a combo: ×2 at 3, ×3 at 5, ×4 at 8, ×5 at 10.',
+  '4 · A flawless word pays +50 PERFECT — chain flawless words and it grows to +150.',
+  '5 · Or try BLITZ: 60 seconds, +5s per cracked word, no lives — and the words get longer as you go.',
 ];
 
 const CONTROLS_LINE = 'Keys: A E I O U fill · H hint (−25) · S skip word · P pause · Enter start';
@@ -49,12 +50,13 @@ export function createRenderer(root) {
   const streakLabel = el('span', 'hud-label', 'STREAK');
   const streakValue = el('span', 'hud-value', '×0');
   const comboValue = el('span', 'hud-combo', '');
+  const streakSub = el('span', 'hud-sub', '');
   const livesBox = el('div', 'hud-box');
   const livesLabel = el('span', 'hud-label', 'LIVES');
   const livesValue = el('span', 'hud-value lives', '♥♥♥');
   scoreBox.append(scoreLabel, scoreValue);
   roundBox.append(roundLabel, roundValue);
-  streakBox.append(streakLabel, streakValue, comboValue);
+  streakBox.append(streakLabel, streakValue, comboValue, streakSub);
   livesBox.append(livesLabel, livesValue);
   hud.append(scoreBox, roundBox, streakBox, livesBox);
 
@@ -150,6 +152,19 @@ export function createRenderer(root) {
     const mult = comboMultiplier(state.streak);
     comboValue.textContent = mult > 1 ? `COMBO ×${mult} 🔥` : '';
     streakBox.classList.toggle('hot', mult > 1);
+    // The line under the combo: the live PERFECT chain when one is going,
+    // otherwise how far the next combo tier is.
+    const progress = comboProgress(state.streak);
+    if (state.perfectChain > 0) {
+      streakSub.textContent = `PERFECT CHAIN ×${state.perfectChain}`;
+      streakSub.className = 'hud-sub chain';
+    } else if (progress.nextAt !== null) {
+      streakSub.textContent = `${progress.toGo} more to ×${progress.nextMult}`;
+      streakSub.className = 'hud-sub';
+    } else {
+      streakSub.textContent = 'MAX ×5';
+      streakSub.className = 'hud-sub';
+    }
     livesValue.textContent = state.mode === 'blitz'
       ? '∞'
       : '♥'.repeat(Math.max(0, state.lives)) + '♡'.repeat(Math.max(0, LIVES - state.lives));
@@ -162,7 +177,7 @@ export function createRenderer(root) {
     timerWrap.classList.toggle('urgent', urgent && !state.over);
     timerText.textContent = `${Math.ceil(left)}s`;
     category.textContent = state.category
-      ? `🗂 ${state.category} · ${DIFFICULTY[tierForRound(state.round)]}`
+      ? `🗂 ${state.category} · ${DIFFICULTY[state.mode === 'blitz' ? tierForBlitz(state.wordsCracked) : tierForRound(state.round)]}`
       : '';
     burst.textContent = state.burst ?? '';
     burst.classList.toggle('show', state.burst !== null && state.burst !== undefined);
@@ -224,7 +239,7 @@ export function createRenderer(root) {
         state.won ? 'VAULT CRACKED!' : 'THE VAULT WINS',
         `${rankTitle} · ${state.mode === 'blitz' ? 'BLITZ rush' : 'CLASSIC · 10 words'}`,
         [
-          'Tip: chain 3 words for a ×2 combo, 5 for ×3 — and a flawless word pays +50 PERFECT.',
+          'Tip: chain 3 words for a ×2 combo, 5 for ×3, 8 for ×4, 10 for ×5 — and flawless words in a row grow the PERFECT bonus to +150.',
           `Best score: ${best}`,
         ],
         [
@@ -232,6 +247,7 @@ export function createRenderer(root) {
           { value: state.mode === 'blitz' ? `${state.wordsCracked}` : `${state.wordsCracked}/${ROUNDS_PER_GAME}`, label: 'words cracked' },
           { value: `×${state.bestStreak}`, label: 'best streak' },
           { value: String(state.perfectWords), label: 'perfect words' },
+          { value: `×${state.bestChain}`, label: 'best perfect chain' },
           { value: `${accuracy}%`, label: 'vowel accuracy' },
         ],
         'PLAY AGAIN',

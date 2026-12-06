@@ -7,11 +7,13 @@
 // 25-second clock per word. BLITZ is one 60-second rush: every cracked word
 // adds 5 seconds, a skip costs the streak instead of a life, and the clock
 // hitting zero ends the game. Both modes pay a combo multiplier (chain 3
-// words for x2, 5 for x3) and a PERFECT bonus for a word cracked with no
-// wrong vowel and no hint.
+// words for x2, 5 for x3, 8 for x4, 10 for x5) and a PERFECT bonus for a
+// word cracked with no wrong vowel and no hint — and flawless words in a
+// row chain that bonus from +50 up to +150.
 import {
-  BLITZ_SECONDS, BLITZ_TIME_BONUS, LIVES, MAX_HINTS_PER_WORD, PERFECT_BONUS,
-  ROUNDS_PER_GAME, SCORE, VOWELS, WORD_SECONDS, comboMultiplier, tierForRound,
+  BLITZ_SECONDS, BLITZ_TIME_BONUS, LIVES, MAX_HINTS_PER_WORD,
+  ROUNDS_PER_GAME, SCORE, VOWELS, WORD_SECONDS, comboMultiplier, perfectBonus,
+  tierForBlitz, tierForRound,
 } from './config.js';
 import { TIERS, isVowel, skeletonOf } from './words.js';
 import { shuffled } from './random.js';
@@ -42,6 +44,8 @@ export function createWorld(random) {
     bestStreak: 0,
     wordsCracked: 0,
     perfectWords: 0,
+    perfectChain: 0,
+    bestChain: 0,
     correctPlacements: 0,
     totalPlacements: 0,
     hintsUsed: 0,
@@ -68,15 +72,22 @@ export function createWorld(random) {
     return comboMultiplier(state.streak);
   }
 
-  /** EASY / MEDIUM / HARD, from the round's word-length tier. */
+  /** EASY / MEDIUM / HARD, from the round's word-length tier — in BLITZ
+   *  the tier ramps with words cracked instead of rounds. */
   function difficultyLabel() {
-    return ['EASY', 'MEDIUM', 'HARD'][tierForRound(state.round)];
+    const tier = state.mode === 'blitz'
+      ? tierForBlitz(state.wordsCracked)
+      : tierForRound(state.round);
+    return ['EASY', 'MEDIUM', 'HARD'][tier];
   }
 
   /** Draw the next word of the round: a fresh word of the round's tier. */
   function dealWord() {
-    const tier = TIERS[tierForRound(state.round)];
-    let pool = shuffled(tier, random);
+    const tier = state.mode === 'blitz'
+      ? tierForBlitz(state.wordsCracked)
+      : tierForRound(state.round);
+    const tierWords = TIERS[tier];
+    let pool = shuffled(tierWords, random);
     let pick = pool.find((entry) => !state.deck.includes(entry.w));
     if (!pick) pick = pool[0];
     state.deck.push(pick.w);
@@ -104,6 +115,8 @@ export function createWorld(random) {
     state.bestStreak = 0;
     state.wordsCracked = 0;
     state.perfectWords = 0;
+    state.perfectChain = 0;
+    state.bestChain = 0;
     state.correctPlacements = 0;
     state.totalPlacements = 0;
     state.hintsUsed = 0;
@@ -141,6 +154,8 @@ export function createWorld(random) {
   }
 
   function failWord(reason) {
+    // A failed word ends the PERFECT chain as well as the streak.
+    state.perfectChain = 0;
     // In BLITZ a skip costs the streak, never a life or points: the clock
     // is the only thing that can end the run.
     if (state.mode === 'blitz') {
@@ -205,23 +220,35 @@ export function createWorld(random) {
     return EVENT_WRONG;
   }
 
-  /** The word is fully filled: bank the round's points and move on. */
+  /** The word is fully filled: bank the round's points and move on. A
+   *  flawless word extends the PERFECT chain and pays a growing bonus
+   *  (+50, +75, +100, +125, capped at +150); any other word breaks it. */
   function solveWord() {
     const mult = multiplier();
     const timeBonus = Math.round(state.timeLeft) * SCORE.timeBonusPerSecond;
     const streakBonus = state.streak * SCORE.streakBonusPerStreak;
     const perfect = state.wordMistakes === 0 && state.wordHints === 0;
     let gain = (SCORE.wordBase + timeBonus + streakBonus) * mult;
-    if (perfect) gain += PERFECT_BONUS;
+    if (perfect) {
+      state.perfectChain += 1;
+      state.bestChain = Math.max(state.bestChain, state.perfectChain);
+      gain += perfectBonus(state.perfectChain);
+    } else {
+      state.perfectChain = 0;
+    }
     state.score += gain;
     state.lastGain = gain;
     state.wordsCracked += 1;
     if (perfect) state.perfectWords += 1;
     state.streak += 1;
     state.bestStreak = Math.max(state.bestStreak, state.streak);
-    state.burst = perfect ? `PERFECT! +${gain}` : `+${gain}`;
+    state.burst = perfect
+      ? state.perfectChain > 1
+        ? `PERFECT! +${gain} · CHAIN ×${state.perfectChain}`
+        : `PERFECT! +${gain}`
+      : `+${gain}`;
     state.message = perfect
-      ? `PERFECT! ${state.word} — +${gain} (flawless word)`
+      ? `PERFECT! ${state.word} — +${gain} (flawless word${state.perfectChain > 1 ? `, chain ×${state.perfectChain}` : ''})`
       : `CRACKED! ${state.word} — +${gain} (${SCORE.wordBase} + ${timeBonus} fast + ${streakBonus} streak${mult > 1 ? `, ×${mult} combo` : ''})`;
     state.messageKind = 'good';
     if (state.mode === 'blitz') {

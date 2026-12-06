@@ -34,10 +34,13 @@ export function stageShot(name, world) {
 
   world.reset();
   if (name === 'play') {
-    // Crack three whole words flawlessly, so the shot is a round in
-    // progress with a live x2 combo, a points burst still showing, green
-    // tiles, a streak and a score already on the board — then fill two
-    // vowels of the fourth word, leaving at least one blank.
+    // Crack five whole words flawlessly, so the shot is a round in
+    // progress with a live x3 combo, a PERFECT chain of five, a points
+    // burst still showing, green tiles, a streak and a score already on
+    // the board — then fill two vowels of the sixth word, leaving at
+    // least one blank.
+    solveCurrentWord(world);
+    solveCurrentWord(world);
     solveCurrentWord(world);
     solveCurrentWord(world);
     solveCurrentWord(world);
@@ -51,17 +54,15 @@ export function stageShot(name, world) {
       placed += 1;
     }
     state.timeLeft = 17;
-    state.message = 'Right vowel! +40 (×2 combo)';
+    state.message = 'Right vowel! +60 (×3 combo)';
     state.messageKind = 'good';
     return { screen: 'play' };
   }
 
-  // End scene: crack eight words flawlessly, then skip the last two, so
-  // the game ends with 8 of 10 cracked, 8 perfect words, a best streak
-  // of 8 and one life left.
-  for (let n = 0; n < 8; n += 1) solveCurrentWord(world);
-  world.skipWord();
-  world.skipWord();
+  // End scene: crack all ten words flawlessly, so the game ends with
+  // 10 of 10 cracked, 10 perfect words, a best streak of 10 and a
+  // PERFECT chain of 10.
+  for (let n = 0; n < 10; n += 1) solveCurrentWord(world);
   state.timeLeft = WORD_SECONDS;
   return { screen: state.over ? 'over' : 'play' };
 }
